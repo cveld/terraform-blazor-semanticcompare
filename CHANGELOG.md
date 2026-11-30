@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.5.0](https://github.com/cveld/terraform-blazor-semanticcompare/compare/v0.4.0...v0.5.0) (2026-11-30)
+
+
+### Features
+
+* import local plan URLs using streaming ([b7f2cff](https://github.com/cveld/terraform-blazor-semanticcompare/commit/b7f2cff34fbb3c8d087e6d503d16cdaaf0902807))
+* stream local plan URL imports and normalize empty semantic values ([74e2430](https://github.com/cveld/terraform-blazor-semanticcompare/commit/74e243026df789dcadd3a676706ead664e42c825))
+* treat empty arrays and missing properties as null in semantic comparisons ([c6d137a](https://github.com/cveld/terraform-blazor-semanticcompare/commit/c6d137adb26ee9bf125f0fb5eca0a197359c79a9))
+
 ## [0.4.0](https://github.com/cveld/terraform-blazor-semanticcompare/compare/v0.3.0...v0.4.0) (2026-11-09)
 
 
