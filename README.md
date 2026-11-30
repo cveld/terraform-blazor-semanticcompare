@@ -15,7 +15,7 @@ Semantic Compare solves this by comparing the *meaning* of a change instead of i
 - **Match by key** – arrays of objects are matched on their unique `name` (or else `id`), so a reordered rule or rule collection is not reported as changed; only real additions, removals and modifications are.
 - **Order-insensitive lists** – arrays of strings and other primitives (e.g. source addresses, destination ports, FQDNs) are sorted and compared as sets, showing exactly which values were added or removed.
 - **"Known after apply" values** – `after` is merged with `after_unknown`, so computed values are visibly marked instead of appearing as missing.
-- **Empty equals null** – `null` and `""` are treated as equal (configurable), which removes noise.
+- **Empty equals null** – the existing **Empty = Null** toggle (enabled by default) experimentally treats `null`, `""`, `[]` and missing values as equal in semantic comparisons. This removes noise such as `destination_fqdns: [] → null` and collapses rules whose only changes are empty values. Turn it off for strict comparison. Nonempty arrays, empty objects (`{}`) and "known after apply" values remain distinct; raw JSON is never changed.
 - **Focused diff** – pick a property (for example `application_rule_collection`) of a resource change and see before, after and a colour-coded diff tree side by side.
 
 Workflow:
@@ -34,6 +34,17 @@ A coding agent can push a plan into the page you have open, without the clipboar
 
 Failed attempts are rate limited per client address. The code registry is in-memory, so this requires **a single replica** (the Container App must keep `maxReplicas: 1`). See `/agent-setup` in the app for examples and the skill onboarding.
 
+## Plan from a URL (`?planUrl=`)
+
+`/?planUrl=<url>[&planName=<label>]` makes the page's browser fetch a plan and import it through the same validation as the
+other routes (max 20 MB). Only `localhost`, `127.0.0.1` and `*.localhost` URLs are accepted, and the source must allow this
+app's origin with CORS. Local tools use it to open a plan with one click, for example the ledger dashboard's
+"Plan in Semantic Compare" buttons. Browser local-network permissions or policy may affect access from the hosted site;
+successful access in one browser profile does not guarantee access in another. The URL importer streams plan bytes to
+Blazor instead of waiting for a network round trip per small text chunk, while keeping the same 20 MB server-side
+validation. Loading status distinguishes fetching, transferring and preparing resource changes. Fetching times out
+after 30 seconds; the server-side stream read times out after 60 seconds.
+
 ## WebMCP (optional browser integration)
 
 On the interactive plan viewer (`/` or `/json-viewer`), browsers exposing
@@ -51,8 +62,9 @@ No polyfill is installed: a compatible browser/agent integration must supply the
 native API. Tools never fetch a URL or read the clipboard/files implicitly. Obtain
 user approval before sending sensitive Terraform plan values to the page.
 
-Developer checks: `node --test scripts/webmcp.test.mjs` and
-`dotnet build BlazorSemanticCompare.sln`. Start the local server only via
+Developer checks: `node --test scripts/webmcp.test.mjs scripts/planurl.test.mjs` and
+`dotnet build BlazorSemanticCompare.sln`. Run the semantic comparison regression
+checks with `dotnet run --project scripts/semantic-compare-tests`. Start the local server only via
 `pwsh scripts/dev-watch.ps1` and follow `%LOCALAPPDATA%/semanticcompare/dotnet-watch.log`.
 
 ## Features

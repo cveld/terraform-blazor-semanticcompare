@@ -21,6 +21,11 @@ namespace BlazorSemanticCompare.Services
     {
         public JsonDiffNode Compare(JsonElement? before, JsonElement? after, string? propertyName, bool treatEmptyAsNull)
         {
+            // Normalize only empty values, never nonempty collections or computed markers.
+            // Check before Added/Removed so an absent property follows the same rule.
+            if (treatEmptyAsNull && IsNullOrEmpty(before) && IsNullOrEmpty(after))
+                return new JsonDiffNode { PropertyName = propertyName, Kind = DiffKind.Unchanged, Before = before, After = after };
+
             if (!before.HasValue && !after.HasValue)
                 return new JsonDiffNode { PropertyName = propertyName, Kind = DiffKind.Unchanged };
             if (!before.HasValue)
@@ -44,18 +49,6 @@ namespace BlazorSemanticCompare.Services
 
             var b = before.Value;
             var a = after.Value;
-
-            // TreatEmptyAsNull logic: check if one is null and the other is an empty string
-            if (treatEmptyAsNull)
-            {
-                bool bIsNullOrEmpty = (b.ValueKind == JsonValueKind.Null) || (b.ValueKind == JsonValueKind.String && b.GetString() == string.Empty);
-                bool aIsNullOrEmpty = (a.ValueKind == JsonValueKind.Null) || (a.ValueKind == JsonValueKind.String && a.GetString() == string.Empty);
-                
-                if (bIsNullOrEmpty && aIsNullOrEmpty)
-                {
-                    return new JsonDiffNode { PropertyName = propertyName, Kind = DiffKind.Unchanged, Before = before, After = after };
-                }
-            }
 
             if (b.ValueKind != a.ValueKind)
             {
@@ -137,7 +130,13 @@ namespace BlazorSemanticCompare.Services
                     var arrChildren = new List<JsonDiffNode>();
                     for (int i = 0; i < maxLen; i++)
                     {
-                        arrChildren.Add(Compare(i < bList.Count ? bList[i] : (JsonElement?)null, i < aList.Count ? aList[i] : (JsonElement?)null, $"[{i}]", treatEmptyAsNull));
+                        // A missing array item changes cardinality, even when the item is empty.
+                        if (i >= bList.Count)
+                            arrChildren.Add(CompareObjectOrArray(null, aList[i], $"[{i}]", DiffKind.Added, treatEmptyAsNull));
+                        else if (i >= aList.Count)
+                            arrChildren.Add(CompareObjectOrArray(bList[i], null, $"[{i}]", DiffKind.Removed, treatEmptyAsNull));
+                        else
+                            arrChildren.Add(Compare(bList[i], aList[i], $"[{i}]", treatEmptyAsNull));
                     }
                     var arrKind = arrChildren.All(c => c.Kind == DiffKind.Unchanged) ? DiffKind.Unchanged : DiffKind.Modified;
                     return new JsonDiffNode { PropertyName = propertyName, Kind = arrKind, Children = arrChildren, Before = before, After = after, OriginalKind = JsonValueKind.Array };
@@ -147,6 +146,15 @@ namespace BlazorSemanticCompare.Services
                     return new JsonDiffNode { PropertyName = propertyName, Kind = DiffKind.Modified, Before = before, After = after };
             }
         }
+
+        private static bool IsNullOrEmpty(JsonElement? value) =>
+            !value.HasValue || value.Value.ValueKind switch
+            {
+                JsonValueKind.Null => true,
+                JsonValueKind.String => value.Value.GetString() == string.Empty,
+                JsonValueKind.Array => value.Value.GetArrayLength() == 0,
+                _ => false
+            };
 
         private static readonly string[] ArrayKeyProperties = { "name", "id" };
 

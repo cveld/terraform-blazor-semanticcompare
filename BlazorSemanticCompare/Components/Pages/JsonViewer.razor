@@ -10,6 +10,7 @@
 @implements IAsyncDisposable
 @inject IConfiguration Configuration
 @inject AgentSession Agent
+@inject ILogger<JsonViewer> Logger
 
 <PageTitle>@PageTitleText</PageTitle>
 
@@ -61,7 +62,7 @@
 {
     <div class="d-flex align-items-center" role="status" aria-live="polite" data-testid="plan-loading">
         <div class="spinner-border spinner-border-sm me-2" role="status"></div>
-        <span>Loading JSON file...</span>
+        <span>@loadingMessage</span>
     </div>
 }
 else if (jsonData != null)
@@ -79,7 +80,9 @@ else if (jsonData != null)
                         <button class="btn btn-sm btn-outline-secondary me-2" @onclick="ToggleTreeVisibility">
                             @(showTree ? "Hide Tree" : "Show Tree")
                         </button>
-                        <button class="btn btn-sm btn-outline-secondary me-2" @onclick="ToggleTreatEmptyAsNull">
+                        <button class="btn btn-sm btn-outline-secondary me-2" @onclick="ToggleTreatEmptyAsNull"
+                                aria-pressed="@treatEmptyAsNull.ToString().ToLowerInvariant()"
+                                title="Experimental: treat empty strings, empty arrays, null and missing values as equal in semantic comparisons. Raw JSON is unchanged.">
                             @(treatEmptyAsNull ? "Empty = Null ✓" : "Empty ≠ Null")
                         </button>
                         <button class="btn btn-sm btn-outline-secondary" @onclick="ToggleRawView">
@@ -139,10 +142,11 @@ else if (jsonData != null)
     private string? fileName;
     private string? errorMessage;
     private bool isLoading = false;
+    private string loadingMessage = "Loading JSON file...";
     private bool showRaw = false;
     private bool showTree = false; // standaard verbergen
     private bool showSemanticCompare = false;
-    private bool treatEmptyAsNull = true; // standaard empty string en null als hetzelfde behandelen
+    private bool treatEmptyAsNull = true; // Treat empty strings, empty arrays, null and missing values as equal.
     private string semanticCompareProperty = string.Empty;
     private string semanticCompareBefore = string.Empty;
     private string semanticCompareAfter = string.Empty;
@@ -403,6 +407,10 @@ else if (jsonData != null)
     private System.Text.StringBuilder? webMcpPlan;
     private bool isInteractive; // the agent code belongs to the circuit, so only show it once interactive
 
+    // ?planUrl=<local url>[&planName=<label>]: the browser fetches the plan (see wwwroot/js/planurl.js).
+    [SupplyParameterFromQuery(Name = "planUrl")] public string? PlanUrl { get; set; }
+    [SupplyParameterFromQuery(Name = "planName")] public string? PlanName { get; set; }
+
     protected override void OnInitialized()
     {
         Agent.PlanHandler = LoadFromAgent;
@@ -434,7 +442,74 @@ else if (jsonData != null)
             {
                 // WebMCP is optional; ignore when unsupported
             }
+
+            if (!string.IsNullOrWhiteSpace(PlanUrl))
+            {
+                isLoading = true;
+                loadingMessage = "Fetching plan from local source...";
+                StateHasChanged();
+                try
+                {
+                    await using var planUrlModule = await JS.InvokeAsync<IJSObjectReference>("import", "./js/planurl.js");
+                    await planUrlModule.InvokeVoidAsync("loadPlanFromUrl", TimeSpan.FromMinutes(2), dotNetRef, PlanUrl, PlanName);
+                }
+                catch (Exception ex)
+                {
+                    errorMessage = $"Loading plan from URL failed: {ex.Message}";
+                }
+                finally
+                {
+                    isLoading = false;
+                    loadingMessage = "Loading JSON file...";
+                    StateHasChanged();
+                }
+            }
         }
+    }
+
+    [JSInvokable]
+    public async Task<AgentPlanResult> CompletePlanUrl(IJSStreamReference planStream, string name)
+    {
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        try
+        {
+            await using (planStream)
+            {
+                loadingMessage = $"Transferring plan to viewer ({planStream.Length / 1_000_000.0:F1} MB)...";
+                StateHasChanged();
+                using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+                await using var stream = await planStream.OpenReadStreamAsync(
+                    TerraformPlanParser.MaxPlanBytes, timeout.Token);
+                using var reader = new StreamReader(stream);
+                var plan = await reader.ReadToEndAsync(timeout.Token);
+                Logger.LogInformation("URL plan stream received: {Bytes} bytes in {ElapsedMs} ms",
+                    planStream.Length, timer.ElapsedMilliseconds);
+                loadingMessage = "Validating plan and preparing resource changes...";
+                StateHasChanged();
+                var error = LoadFromText(plan, string.IsNullOrWhiteSpace(name) ? "(from URL)" : name);
+                Logger.LogInformation("URL plan import finished in {ElapsedMs} ms; success: {Success}",
+                    timer.ElapsedMilliseconds, error is null);
+                return new(error is null, error is null ? resourceChanges.Count : 0, error);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            return new(false, 0, "Transferring the plan timed out after 60 seconds.");
+        }
+        catch (IOException ex)
+        {
+            return new(false, 0, $"Reading the plan stream failed: {ex.Message}");
+        }
+    }
+
+    [JSInvokable]
+    public async Task ReportPlanUrlError(string message)
+    {
+        await InvokeAsync(() =>
+        {
+            errorMessage = $"Loading plan from URL failed: {message}";
+            StateHasChanged();
+        });
     }
 
     [JSInvokable]
