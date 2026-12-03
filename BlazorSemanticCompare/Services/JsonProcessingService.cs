@@ -158,19 +158,27 @@ namespace BlazorSemanticCompare.Services
 
         private static readonly string[] ArrayKeyProperties = { "name", "id" };
 
+        // An empty side does not prevent keyed matching: only the non-empty side(s) must have unique keys.
         private static string? FindArrayKeyProperty(JsonElement b, JsonElement a)
         {
             foreach (var prop in ArrayKeyProperties)
             {
-                if (HasUniqueStringKey(b, prop) && HasUniqueStringKey(a, prop))
+                if (HasUniqueStringKey(b, prop) && HasUniqueStringKey(a, prop)
+                    && (b.GetArrayLength() > 0 || a.GetArrayLength() > 0))
                     return prop;
             }
             return null;
         }
 
+        // Single array (added/removed as a whole): use its name/id as label when possible.
+        private static string? FindArrayKeyProperty(JsonElement array)
+        {
+            if (array.GetArrayLength() == 0) return null;
+            return ArrayKeyProperties.FirstOrDefault(prop => HasUniqueStringKey(array, prop));
+        }
+
         private static bool HasUniqueStringKey(JsonElement array, string prop)
         {
-            if (array.GetArrayLength() == 0) return false;
             var seen = new HashSet<string>(StringComparer.Ordinal);
             foreach (var item in array.EnumerateArray())
             {
@@ -205,13 +213,21 @@ namespace BlazorSemanticCompare.Services
             if (after.HasValue && after.Value.ValueKind == JsonValueKind.Array)
             {
                 var a = after.Value;
-                var children = a.EnumerateArray().Select((item, idx) => Compare(null, item, $"[{idx}]", treatEmptyAsNull)).ToList();
+                var key = FindArrayKeyProperty(a);
+                var children = a.EnumerateArray()
+                    .Select((item, idx) => (Label: key != null ? item.GetProperty(key).GetString()! : $"[{idx}]", Item: item))
+                    .OrderBy(x => key != null ? x.Label : null, StringComparer.Ordinal)
+                    .Select(x => Compare(null, x.Item, x.Label, treatEmptyAsNull)).ToList();
                 return new JsonDiffNode { PropertyName = propertyName, Kind = kind, After = after, Children = children, OriginalKind = JsonValueKind.Array };
             }
             if (before.HasValue && before.Value.ValueKind == JsonValueKind.Array)
             {
                 var b = before.Value;
-                var children = b.EnumerateArray().Select((item, idx) => Compare(item, null, $"[{idx}]", treatEmptyAsNull)).ToList();
+                var key = FindArrayKeyProperty(b);
+                var children = b.EnumerateArray()
+                    .Select((item, idx) => (Label: key != null ? item.GetProperty(key).GetString()! : $"[{idx}]", Item: item))
+                    .OrderBy(x => key != null ? x.Label : null, StringComparer.Ordinal)
+                    .Select(x => Compare(x.Item, null, x.Label, treatEmptyAsNull)).ToList();
                 return new JsonDiffNode { PropertyName = propertyName, Kind = kind, Before = before, Children = children, OriginalKind = JsonValueKind.Array };
             }
             // fallback
