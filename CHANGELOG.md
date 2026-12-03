@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.5.1](https://github.com/cveld/terraform-blazor-semanticcompare/compare/v0.5.0...v0.5.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* label added/removed and one-sided arrays by name or id in semantic compare ([36251f1](https://github.com/cveld/terraform-blazor-semanticcompare/commit/36251f168265faa4e52386cf6bad92b365f852fd))
+
+
+### Miscellaneous Chores
+
+* release as 0.5.1 ([64f3f90](https://github.com/cveld/terraform-blazor-semanticcompare/commit/64f3f906fe8b3f2ea03d075c95b50e0ea05b400c))
+
 ## [0.5.0](https://github.com/cveld/terraform-blazor-semanticcompare/compare/v0.4.0...v0.5.0) (2026-11-30)
 
 
